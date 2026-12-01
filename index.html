@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>나의 카메라</title>
+  <title>MediaPipe 손 인식 카메라</title>
 
   <style>
     * {
@@ -13,6 +13,7 @@
 
     body {
       margin: 0;
+      padding: 20px;
       min-height: 100vh;
       background: #111827;
       color: white;
@@ -20,63 +21,66 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      padding: 20px;
     }
 
     .container {
       width: 100%;
-      max-width: 800px;
-      text-align: center;
+      max-width: 900px;
       background: #1f2937;
-      padding: 25px;
-      border-radius: 20px;
-      box-shadow: 0 10px 30px #0005;
+      padding: 24px;
+      border-radius: 18px;
+      text-align: center;
     }
 
     h1 {
-      margin-top: 0;
       color: #60a5fa;
     }
 
     .video-box {
+      position: relative;
       width: 100%;
       aspect-ratio: 16 / 9;
       background: black;
-      border-radius: 15px;
+      border-radius: 12px;
       overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
       margin: 20px 0;
-      border: 2px solid #374151;
+    }
+
+    video, canvas {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      inset: 0;
     }
 
     video {
-      width: 100%;
-      height: 100%;
       object-fit: contain;
-      display: none;
+      transform: scaleX(-1);
+    }
+
+    canvas {
+      pointer-events: none;
+      z-index: 2;
     }
 
     #placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       color: #9ca3af;
-      padding: 20px;
     }
 
     button {
+      padding: 13px 25px;
+      margin: 6px;
       border: none;
-      padding: 14px 28px;
-      border-radius: 10px;
+      border-radius: 9px;
+      color: white;
       font-size: 16px;
       font-weight: bold;
       cursor: pointer;
-      margin: 8px;
-      color: white;
-      transition: 0.2s;
-    }
-
-    button:hover {
-      opacity: 0.85;
     }
 
     #startBtn {
@@ -92,161 +96,433 @@
       cursor: not-allowed;
     }
 
+    .info {
+      margin-top: 18px;
+      padding: 15px;
+      background: #111827;
+      border-radius: 12px;
+      text-align: left;
+      line-height: 1.8;
+    }
+
+    .coordinate {
+      color: #4ade80;
+      font-weight: bold;
+      font-size: 18px;
+    }
+
     #status {
-      margin-top: 15px;
       color: #facc15;
+      margin-top: 15px;
       min-height: 24px;
-      line-height: 1.5;
     }
 
     .notice {
       color: #9ca3af;
       font-size: 13px;
-      line-height: 1.7;
       margin-top: 20px;
+      line-height: 1.7;
     }
   </style>
 </head>
 
 <body>
 
-  <div class="container">
+<div class="container">
 
-    <h1>📷 나의 카메라</h1>
+  <h1>🖐️ AI 손 인식 카메라</h1>
 
-    <p>버튼을 눌러 카메라를 시작하거나 종료하세요.</p>
+  <p>MediaPipe GestureRecognizer</p>
 
-    <div class="video-box">
+  <div class="video-box">
 
-      <video id="camera" autoplay playsinline muted></video>
+    <video id="camera" autoplay playsinline muted></video>
 
-      <div id="placeholder">
-        카메라가 꺼져 있습니다.
-      </div>
+    <canvas id="canvas"></canvas>
 
-    </div>
-
-    <button id="startBtn">
-      카메라 켜기
-    </button>
-
-    <button id="stopBtn" disabled>
-      카메라 끄기
-    </button>
-
-    <div id="status" role="status" aria-live="polite">
-      카메라 대기 중
-    </div>
-
-    <div class="notice">
-      🔒 개인정보 보호 안내<br>
-      영상과 오디오는 녹화하거나 저장하지 않습니다.<br>
-      외부 서버로 영상이나 오디오를 전송하지 않습니다.<br>
-      카메라 접근은 사용자가 직접 버튼을 눌렀을 때만 시작됩니다.
+    <div id="placeholder">
+      카메라를 켜주세요.
     </div>
 
   </div>
 
-  <script>
-    const camera = document.getElementById("camera");
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    const statusText = document.getElementById("status");
-    const placeholder = document.getElementById("placeholder");
+  <button id="startBtn">카메라 켜기</button>
+  <button id="stopBtn" disabled>카메라 끄기</button>
 
-    let cameraStream = null;
+  <div id="status">대기 중</div>
 
-    // 카메라 시작
-    async function startCamera() {
+  <div class="info">
 
-      if (!navigator.mediaDevices ||
-          !navigator.mediaDevices.getUserMedia) {
+    <h3>📍 검지 끝 좌표 (랜드마크 8번)</h3>
 
-        statusText.textContent =
-          "오류: HTTPS 환경 또는 카메라 API를 지원하는 브라우저가 필요합니다.";
+    <div class="coordinate">
+      X: <span id="coordX">-</span>
+    </div>
 
-        return;
-      }
+    <div class="coordinate">
+      Y: <span id="coordY">-</span>
+    </div>
 
-      startBtn.disabled = true;
-      statusText.textContent = "카메라 연결 중...";
+    <p>인식된 손: <span id="handCount">0</span></p>
 
-      try {
+    <p>감지된 동작: <span id="gesture">-</span></p>
 
-        cameraStream =
-          await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: false
-          });
+    <p>랜드마크 개수: <span id="landmarkCount">0</span></p>
 
-        camera.srcObject = cameraStream;
+  </div>
 
-        camera.style.display = "block";
-        placeholder.style.display = "none";
+  <div class="notice">
+    개인정보 보호 안내<br>
+    영상과 오디오는 녹화하거나 저장하지 않습니다.<br>
+    마이크는 사용하지 않습니다.<br>
+    카메라 영상은 브라우저 내부에서만 처리합니다.<br>
+    MediaPipe 라이브러리와 모델은 외부 CDN에서 불러옵니다.
+  </div>
 
-        startBtn.disabled = true;
-        stopBtn.disabled = false;
+</div>
 
-        statusText.textContent = "🟢 카메라가 켜졌습니다.";
+<script type="module">
 
-      } catch (error) {
+import {
+  FilesetResolver,
+  GestureRecognizer
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
-        cameraStream = null;
+const camera = document.getElementById("camera");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
 
-        startBtn.disabled = false;
-        stopBtn.disabled = true;
+const startBtn = document.getElementById("startBtn");
+const stopBtn = document.getElementById("stopBtn");
 
-        if (error.name === "NotAllowedError") {
-          statusText.textContent =
-            "오류: 카메라 권한이 거부되었습니다. 브라우저 설정에서 허용해 주세요.";
+const statusText = document.getElementById("status");
+const placeholder = document.getElementById("placeholder");
 
-        } else if (error.name === "NotFoundError") {
-          statusText.textContent =
-            "오류: 사용할 수 있는 카메라를 찾을 수 없습니다.";
+const coordX = document.getElementById("coordX");
+const coordY = document.getElementById("coordY");
 
-        } else if (error.name === "NotReadableError") {
-          statusText.textContent =
-            "오류: 카메라가 다른 프로그램에서 사용 중일 수 있습니다.";
+const handCount = document.getElementById("handCount");
+const gestureText = document.getElementById("gesture");
+const landmarkCount = document.getElementById("landmarkCount");
 
-        } else {
-          statusText.textContent =
-            "카메라 오류: " + error.message;
-        }
+let cameraStream = null;
+let recognizer = null;
+let animationId = null;
+let lastVideoTime = -1;
+let isRunning = false;
+let isStarting = false;
 
-      }
+// MediaPipe 연결선
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17]
+];
+
+// 모델 초기화
+async function loadRecognizer() {
+
+  statusText.textContent = "AI 모델 불러오는 중...";
+
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+
+  recognizer = await GestureRecognizer.createFromOptions(
+    vision,
+    {
+      baseOptions: {
+        modelAssetPath:
+          "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task"
+      },
+
+      runningMode: "VIDEO",
+      numHands: 1
+    }
+  );
+}
+
+// 카메라 시작
+async function startCamera() {
+
+  if (isStarting || isRunning) return;
+
+  isStarting = true;
+  startBtn.disabled = true;
+
+  try {
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error(
+        "카메라 API를 사용할 수 없습니다. HTTPS 환경에서 실행해 주세요."
+      );
     }
 
-    // 카메라 종료
-    function stopCamera() {
+    await loadRecognizer();
 
-      if (cameraStream) {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: "user"
+      },
+      audio: false
+    });
 
-        cameraStream.getTracks().forEach(track => {
-          track.stop();
-        });
+    camera.srcObject = cameraStream;
 
-        cameraStream = null;
-      }
+    await camera.play();
 
-      camera.srcObject = null;
-      camera.style.display = "none";
+    isRunning = true;
+    lastVideoTime = -1;
 
-      placeholder.style.display = "block";
+    placeholder.style.display = "none";
 
-      startBtn.disabled = false;
-      stopBtn.disabled = true;
+    stopBtn.disabled = false;
 
+    statusText.textContent = "🟢 손 인식 실행 중";
+
+    resizeCanvas();
+
+    detectLoop();
+
+  } catch (error) {
+
+    stopCamera();
+
+    console.error(error);
+
+    if (error.name === "NotAllowedError") {
       statusText.textContent =
-        "🔴 카메라가 꺼졌습니다.";
+        "오류: 브라우저 카메라 권한을 허용해 주세요.";
+
+    } else if (error.name === "NotFoundError") {
+      statusText.textContent =
+        "오류: 카메라를 찾을 수 없습니다.";
+
+    } else if (error.name === "NotReadableError") {
+      statusText.textContent =
+        "오류: 카메라가 다른 프로그램에서 사용 중입니다.";
+
+    } else {
+      statusText.textContent =
+        "오류: " + error.message;
     }
 
-    startBtn.addEventListener("click", startCamera);
-    stopBtn.addEventListener("click", stopCamera);
+  } finally {
+    isStarting = false;
+    startBtn.disabled = isRunning;
+  }
+}
 
-    // 페이지를 떠날 때 카메라 종료
-    window.addEventListener("pagehide", stopCamera);
+// 캔버스 크기 조절
+function resizeCanvas() {
 
-  </script>
+  const width = camera.videoWidth;
+  const height = camera.videoHeight;
+
+  if (!width || !height) return;
+
+  canvas.width = width;
+  canvas.height = height;
+}
+
+// 손 특징점 그리기
+function drawHand(landmarks) {
+
+  const width = canvas.width;
+  const height = canvas.height;
+
+  // 연결선 그리기
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#00e5ff";
+
+  CONNECTIONS.forEach(([a, b]) => {
+
+    const p1 = landmarks[a];
+    const p2 = landmarks[b];
+
+    ctx.beginPath();
+
+    ctx.moveTo(
+      (1 - p1.x) * width,
+      p1.y * height
+    );
+
+    ctx.lineTo(
+      (1 - p2.x) * width,
+      p2.y * height
+    );
+
+    ctx.stroke();
+
+  });
+
+  // 21개 특징점 표시
+  landmarks.forEach((point, index) => {
+
+    const x = (1 - point.x) * width;
+    const y = point.y * height;
+
+    ctx.beginPath();
+
+    ctx.arc(
+      x,
+      y,
+      index === 8 ? 10 : 5,
+      0,
+      Math.PI * 2
+    );
+
+    ctx.fillStyle =
+      index === 8 ? "#ff3030" : "#ffffff";
+
+    ctx.fill();
+
+    ctx.strokeStyle = "#111827";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+  });
+
+  // 검지 끝 번호 표시
+  const tip = landmarks[8];
+
+  ctx.fillStyle = "#ff3030";
+  ctx.font = "bold 18px Arial";
+
+  ctx.fillText(
+    "8",
+    (1 - tip.x) * width + 12,
+    tip.y * height - 12
+  );
+
+}
+
+// 손 인식 반복
+function detectLoop() {
+
+  if (!isRunning) return;
+
+  if (
+    camera.readyState >= 2 &&
+    camera.currentTime !== lastVideoTime
+  ) {
+
+    lastVideoTime = camera.currentTime;
+
+    resizeCanvas();
+
+    ctx.clearRect(
+      0, 0,
+      canvas.width,
+      canvas.height
+    );
+
+    try {
+
+      const results = recognizer.recognizeForVideo(
+        camera,
+        performance.now()
+      );
+
+      const hands = results.landmarks || [];
+
+      handCount.textContent = hands.length;
+
+      landmarkCount.textContent =
+        hands.length > 0 ? hands[0].length : 0;
+
+      if (hands.length > 0) {
+
+        const landmarks = hands[0];
+
+        drawHand(landmarks);
+
+        // 검지 끝점 8번
+        const tip = landmarks[8];
+
+        coordX.textContent = tip.x.toFixed(4);
+        coordY.textContent = tip.y.toFixed(4);
+
+        // 감지된 손동작
+        const category =
+          results.gestures?.[0]?.[0];
+
+        gestureText.textContent =
+          category ? category.categoryName : "알 수 없음";
+
+      } else {
+
+        coordX.textContent = "-";
+        coordY.textContent = "-";
+        gestureText.textContent = "-";
+
+      }
+
+    } catch (error) {
+
+      console.error("인식 오류:", error);
+      statusText.textContent = "손 인식 처리 중 오류가 발생했습니다.";
+
+    }
+
+  }
+
+  animationId = requestAnimationFrame(detectLoop);
+
+}
+
+// 카메라 종료
+function stopCamera() {
+
+  isRunning = false;
+
+  if (animationId !== null) {
+    cancelAnimationFrame(animationId);
+    animationId = null;
+  }
+
+  if (cameraStream) {
+
+    cameraStream.getTracks().forEach(track => {
+      track.stop();
+    });
+
+    cameraStream = null;
+  }
+
+  camera.srcObject = null;
+
+  if (recognizer) {
+    recognizer.close();
+    recognizer = null;
+  }
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  placeholder.style.display = "flex";
+
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+
+  coordX.textContent = "-";
+  coordY.textContent = "-";
+  handCount.textContent = "0";
+  landmarkCount.textContent = "0";
+  gestureText.textContent = "-";
+
+  statusText.textContent = "🔴 카메라가 꺼졌습니다.";
+
+}
+
+startBtn.addEventListener("click", startCamera);
+stopBtn.addEventListener("click", stopCamera);
+
+window.addEventListener("pagehide", stopCamera);
+
+</script>
 
 </body>
 </html>
